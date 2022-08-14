@@ -19,9 +19,10 @@ const parseTable = require("./vendor/parseTable.js");
 const replacer = require("./replacer.js");
 const icons = require("./icons.js");
 const logger = require("./logger.js");
+const Ids = require("./adventure/IdFactory.js");
 
-var journalSort = 1000;
-var folderSort = 4000;
+const JOURNAL_SORT = 1000;
+
 var config;
 var idTable;
 var sceneAdjustments;
@@ -46,8 +47,8 @@ let generatedTables = [];
 
 var templateDir = path.join("..", "content", "templates");
 
-let imageFinderSceneResults = [];
-let imageFinderJournalResults = [];
+// let imageFinderSceneResults = [];
+// let imageFinderJournalResults = [];
 
 function setTemplateDir (dir) {
   templateDir = dir;
@@ -58,62 +59,6 @@ function fetchLookups (config) {
   if (!idTable[config.run.bookCode]) idTable[config.run.bookCode] = [];
   logger.debug(`Fetched ${idTable[config.run.bookCode].length} lookups`);
 }
-
-
-function getId(document, docType) {
-  const contentChunkId =  (document.flags.ddb.contentChunkId && document.flags.ddb.contentChunkId != "") ? 
-    document.flags.ddb.contentChunkId :
-    null;
-
-  const existingId = idTable[config.run.bookCode].find((r) => {
-    const basicCheck = r.type == document.type &&
-      r.docType == docType &&
-      r.ddbId == document.flags.ddb.ddbId &&
-      r.cobaltId == document.flags.ddb.cobaltId &&
-      r.parentId == document.flags.ddb.parentId;
-    const chunkCheck = (contentChunkId !== null) ? 
-      contentChunkId === r.contentChunkId :
-      true;
-    const sceneNotes = (document.flags.ddb.note) ? 
-      document.name === r.name && r.note :
-      true;
-    const handout = (document.flags.ddb.img) ? 
-      document.name === r.name && r.img :
-      true;
-    const scenePinIdMatch = (docType === "Note") ?
-      document.flags.ddb.pin === r.scenePin :
-      true;
-
-    return basicCheck && chunkCheck && sceneNotes && handout && scenePinIdMatch;
-  });
-
-  // logger.info(`Finding id for ${docType} ${document.name}`);
-  // logger.info(`Note? ${document.flags.ddb.note}`);
-  // if (existingId) logger.info(`For ${docType} ${document.name} returning id ${existingId.id} with name ${existingId.name}`)
-  // logger.info("------------------")
-  
-  if (existingId) {
-    return existingId.id;
-  } else {
-    const id = {
-      id: `${utils.randomString(16,"#aA")}`,
-      type: document.type,
-      docType: docType,
-      ddbId: document.flags.ddb.ddbId,
-      cobaltId: document.flags.ddb.cobaltId,
-      parentId: document.flags.ddb.parentId,
-      contentChunkId: contentChunkId,
-      name: document.name,
-      note: (document.flags.ddb.note) ? document.flags.ddb.note : false,
-      img: (document.flags.ddb.img) ? document.flags.ddb.img : false,
-      scenePin: document.flags.ddb.pin,
-    };
-    idTable[config.run.bookCode].push(id);
-    return id.id;
-  }
-}
-
-
 
 function findDiceColumns(table) {
   let result = [];
@@ -300,7 +245,7 @@ function buildTable(row, parsedTable, keys, diceKeys, tableName, contentChunkId)
     table.flags.ddb.slug = row.slug;
     table.flags.ddb.contentChunkId = contentChunkId;
     table.flags.ddb.userData = config.run.userData;
-    table.sort = journalSort + parseInt(row.id);
+    table.sort = JOURNAL_SORT + parseInt(row.id);
     if (row.cobaltId) table.flags.ddb.cobaltId = row.cobaltId;
     if (row.parentId) table.flags.ddb.parentId = row.parentId;
 
@@ -339,7 +284,7 @@ function buildTable(row, parsedTable, keys, diceKeys, tableName, contentChunkId)
 
     parsedTable.forEach((entry) => {
       const result = {
-        _id: `${utils.randomString(16,"#aA")}`,
+        _id: `${Ids.random()}`,
         flags: {},
         type: 0,
         text: "",
@@ -467,347 +412,6 @@ function updateJournals(documents) {
   });
 
   return documents;
-}
-
-function generateFolder(type, row, baseFolder=false, img=false, note=false) {
-  const folder = JSON.parse(JSON.stringify(require(path.join(templateDir,"folder.json"))));
-  folder.flags.ddb.ddbId = (row.ddbId) ? row.ddbId : row.id;
-  folder.flags.ddb.img = img;
-  folder.flags.ddb.note = note;
-  folder.name = row.title;
-  folder.type = type;
-  folder.sort = folderSort + parseInt(row.id);
-  if (row.cobaltId && !baseFolder) {
-    folder.parent = masterFolder[type]._id;
-  }
-  if (note) {
-    const parentId = (row.cobaltId) ? row.cobaltId : row.parentId;
-    const parent = generatedFolders.find((f) => f.flags.ddb.cobaltId == parentId && f.type == type && !f.flags.ddb.img && !f.flags.ddb.note);
-    folder.name = `[Pins] ${row.sceneName ? row.sceneName : parent.name}`;
-    // folder.sort = 900000;
-    folder.sorting = "a";
-    folder.parent = `${parent._id}`;
-    folder.flags.ddb.parentId = parentId;
-  }
-  else if (img) {
-    // logger.info(row);
-    const parentId = (row.cobaltId) ? row.cobaltId : row.parentId;
-    const parent = generatedFolders.find((f) => f.flags.ddb.cobaltId == parentId && f.type == type && !f.flags.ddb.img && !f.flags.ddb.note);
-    folder.name = `[Handouts] ${row.sceneName ? row.sceneName : (parent) ? parent.name: row.title }`;
-    folder.sort = 1000000;
-    if (parent) { // tmp fix for hftt, for some reason it does not generate a parent folder
-      folder.parent = `${parent._id}`;
-    }
-    folder.flags.ddb.parentId = parentId;
-  } else if (row.parentId) {
-    const parent = generatedFolders.find((f) => f.flags.ddb.cobaltId == row.parentId && f.type == type && !f.flags.ddb.img);
-    if (parent) {
-      folder.parent = `${parent._id}`;
-      folder.name = `[Sections] ${parent.name}`;
-    }
-    folder.flags.ddb.parentId = row.parentId;
-    if (!folder.name || folder.name === "") {
-      logger.warn("NO NAME ROW FOUND (parent)!!!");
-    }
-
-  } else if(!baseFolder) {
-    const parent = generatedFolders.find((f) => f.flags.ddb.cobaltId == -1 && f.type == type && !f.flags.ddb.img);
-    if (parent) folder.parent = `${parent._id}`;
-    if (!folder.name || folder.name === "") {
-      logger.warn("NO NAME ROW FOUND!!!");
-    }
-  }
-  if (row.cobaltId) folder.flags.ddb.cobaltId = row.cobaltId;
-
-  if (baseFolder && type === "Actor") folder.sorting = "a";
-
-  if (row.nameOverride) folder.name = row.nameOverride;
-
-  folder._id = getId(folder, "Folder");
-  folder.flags.importid = folder._id;
-  generatedFolders.push(folder);
-  if (type === "JournalEntry" && !baseFolder && !img && !note) {
-    // lets generate a Scene Folder at the same time
-    // we do this so the scene folder order matches the same as the journals as some
-    // adventures e.g. CoS have different kind of scene detection
-    getFolderId(row, "Scene");
-    getFolderId(row, "RollTable");
-  }
-  return folder;
-}
-
-
-
-function getFolderId(row, type, img, note) {
-  let folderId;
-  let folder;
-
-  if (note) {
-    const parentId = (row.cobaltId) ? row.cobaltId : row.parentId;
-    folder = generatedFolders.find((f) => f.flags.ddb.ddbId == row.ddbId && f.flags.ddb.parentId == parentId && f.type == type && !f.flags.ddb.img && f.flags.ddb.note == note && f.name.includes(row.sceneName));
-    if (!folder) folder = generateFolder(type, row, false, img, note);
-    folderId = folder._id;
-  } else if (img) {
-    const parentId = (row.cobaltId) ? row.cobaltId : row.parentId;
-    folder = generatedFolders.find((f) => f.flags.ddb.parentId == parentId && f.type == type && f.flags.ddb.img == img);
-    if (!folder) folder = generateFolder(type, row, false, img, note);
-    folderId = folder._id;
-  } else if (row.cobaltId) {
-    folder = generatedFolders.find((f) => f.flags.ddb.cobaltId == row.cobaltId && f.type == type && !f.flags.ddb.img && !f.flags.ddb.note);
-    if (!folder) folder = generateFolder(type, row, false, img, note);
-    folderId = folder._id;
-  } else if (row.parentId) {
-    folder = generatedFolders.find((f) => f.flags.ddb.parentId == row.parentId && f.type == type && !f.flags.ddb.img && !f.flags.ddb.note);
-    if (!folder) folder = generateFolder(type, row, false, img, note);
-    folderId = folder._id;
-  }
-  // else {
-  //   folder = generatedFolders.find((f) => f.flags.ddb.cobaltId == row.parentId && f.type == type && f.flags.ddb.img == img && f.flags.ddb.note == note);
-  //   if (folder) folderId = folder._id;
-  // }
-  return folderId;
-}
-
-function generateV10Page({name, content, flags, id, type = "text", level = 1}) {
-  let page = {
-    name: name,
-    // name: journalEntry.name,
-    type,
-    title: {
-      show: false,
-      level,
-    },
-    // _id: journalEntry._id,
-    _id: id,
-    text: {
-      format: 1,
-    },
-    video: {
-      controls: true,
-      volume: 0.5,
-    },
-    image: {},
-    src: null,
-    sort: 0,
-    ownership: {
-      default: -1,
-    },
-    flags: flags,
-    // flags: journalEntry.flags,
-  };
-
-  switch (type) {
-    case "text": {
-      page.text.content = content;
-      break;
-    }
-    case "image": {
-      page.title.show = true;
-      page.src = content;
-      break;
-    }
-    case "pdf": {
-      page.src = content;
-      break;
-    }
-    //no default
-  }
-
-  return page;
-}
-
-function appendJournalToChapter(row, journalEntry) {
-  if (row.parentId) {
-    logger.info(`Appending to chapter... ${row.title} ${row.parentId} search...`);
-    generatedJournals.forEach((journal) => {
-      const imageCheck = config.v10Mode
-        ? !journal.flags.ddb.img && !journal.flags.ddb.note
-        : journal.img === null || journal.img === undefined || journal.img == "";
-      if (journal.flags.ddb.cobaltId == row.parentId && imageCheck) {
-        if (config.v10Mode && journalEntry.pages.length > 0) {
-          const page = journalEntry.pages[0];
-          if (page.name != journal.name) {
-            page.title.show = true;
-          }
-          journal.pages.push(page);
-        } else {
-          journal.content += row.html;
-        }
-      }
-    });
-  }
-}
-
-function generateJournalEntryV10(row, img=null, note=false) {
-  let journal = JSON.parse(JSON.stringify(require(path.join(templateDir, "journal-v10.json"))));
-
-  const name = row.title;
-  journal.name = name;
-  journal.flags.ddb.ddbId = row.id;
-  journal.flags.ddb.bookCode = config.run.bookCode;
-  journal.flags.ddb.slug = row.slug;
-  const contentChunkId = (row.contentChunkId && row.contentChunkId.trim() != "") ? 
-    row.contentChunkId :
-    null;
-  journal.flags.ddb.contentChunkId = contentChunkId;
-  journal.flags.ddb.userData = config.run.userData;
-  journal.flags.ddb.originDocId = row.originDocId;
-  journal.flags.ddb.originHint = row.originHint;
-  journal.flags.ddb.originalLink = row.originalLink;
-  journal.flags.ddb.note = note;
-
-  if (config.observeAll) journal.ownership.default = 2;
-
-  journal.sort = journalSort + parseInt(row.id);
-  if (row.cobaltId) journal.flags.ddb.cobaltId = row.cobaltId;
-  const imgState = (img !== null && img !== "") ? true : false;
-  journal.flags.ddb.img = imgState;
-  let content;
-  let type;
-  if (imgState) {
-    content = replacer.replaceImgLinksForJournal(img, config);
-    type = "image";
-    journal.flags.ddb.imageSrc = content;
-    if (journalImgMatched.includes(content)) {
-      const journalMatch =  generatedJournals.map((j) => j.pages).flat().find((j) => j.src === content);
-      journal.flags.ddb.duplicate = true;
-      journal.flags.ddb.linkId = journalMatch ? journalMatch._id : null;
-      journal.flags.ddb.linkName = journalMatch ?journalMatch.name : null;
-    } else {
-      journal.flags.ddb.duplicate = false;
-      journal.flags.ddb.linkName = name;
-      if (config.imageFind) {
-        imageFinderJournalResults.push({
-          bookCode: config.run.bookCode,
-          img: content,
-          name: name,
-          slug: row.slug,
-        });
-      }
-    }
-    journalImgMatched.push(content);
-    const journalHandoutCount = journalImgMatched.filter(img => img === content).length;
-    logger.info(`Generated Handout ${name}, "${content}", (count ${journalHandoutCount}), Duplicate? ${journal.flags.ddb.duplicate}`);
-  } else {
-    const dom = new JSDOM(row.html);
-    const firstElement = dom.window.document.body.firstElementChild;
-    const allFirstElements = dom.window.document.body.getElementsByTagName(firstElement.tagName);
-    if (firstElement === "H1" || allFirstElements.length === 1) {
-      firstElement.remove();
-    }
-    content = dom.window.document.body.innerHTML.replace(/\s+/g, " ");
-    if (!note) generateTable(row, journal, content);
-    type = "text";
-  }
-
-  if (row.parentId) journal.flags.ddb.parentId = row.parentId;
-  if (!row.ddbId) row.ddbId = row.id;
-  journal.folder = getFolderId(row, "JournalEntry", imgState, note);
-  journal._id = getId(journal, "JournalEntry");
-
-  const page = generateV10Page({name: row.title, content, flags: journal.flags, id: journal._id, type, level: 1});
-  
-  logger.info(`Generated journal page entry ${name}`);
-  if (!journal.flags.ddb.duplicate && !row.parentId) journal.flags.ddb.linkId = journal._id;
-  journal.pages.push(page);
-  if (!imgState && !note) {
-    appendJournalToChapter(row, journal);
-  }
-
-  const createImgHandouts = ((config.createHandouts && !row.player) || (row.player && config.createPlayerHandouts)) && imgState;
-  if (!journal.flags.ddb.duplicate && (createImgHandouts || note || !row.parentId)) {
-    logger.info(`Appending ${name} Img:"${journal.flags.ddb.imageSrc}"`);
-    generatedJournals.push(journal);
-  }
-  return journal;
-}
-
-function generateJournalEntryOld(row, img=null, note=false) {
-  let journal = JSON.parse(JSON.stringify(require(path.join(templateDir,"journal.json"))));
-
-  journal.name = row.title;
-  journal.flags.ddb.ddbId = row.id;
-  journal.flags.ddb.bookCode = config.run.bookCode;
-  journal.flags.ddb.slug = row.slug;
-  const contentChunkId = (row.contentChunkId && row.contentChunkId.trim() != "") ? 
-    row.contentChunkId :
-    null;
-  journal.flags.ddb.contentChunkId = contentChunkId;
-  journal.flags.ddb.userData = config.run.userData;
-  journal.flags.ddb.originDocId = row.originDocId;
-  journal.flags.ddb.originHint = row.originHint;
-  journal.flags.ddb.originalLink = row.originalLink;
-  journal.flags.ddb.note = note;
-
-  if (config.observeAll) journal.permission.default = 2;
-
-  journal.sort = journalSort + parseInt(row.id);
-  if (row.cobaltId) journal.flags.ddb.cobaltId = row.cobaltId;
-  const imgState = (img !== null && img !== "") ? true : false;
-  journal.flags.ddb.img = imgState;
-  if (imgState) {
-    journal.img = replacer.replaceImgLinksForJournal(img, config);
-    if (journalImgMatched.includes(journal.img)) {
-      const journalMatch = generatedJournals.find((j) => j.img === journal.img);
-      journal.flags.ddb.duplicate = true;
-      journal.flags.ddb.linkId = journalMatch ? journalMatch._id : null;
-      journal.flags.ddb.linkName = journalMatch ?journalMatch.name : null;
-    } else {
-      journal.flags.ddb.duplicate = false;
-      journal.flags.ddb.linkName = journal.name;
-      if (config.imageFind) {
-        imageFinderJournalResults.push({
-          bookCode: config.run.bookCode,
-          img: journal.img,
-          name: journal.name,
-          slug: row.slug,
-        });
-      }
-    }
-    journalImgMatched.push(journal.img);
-    const journalHandoutCount = journalImgMatched.filter(img => img === journal.img).length;
-    logger.info(`Generated Handout ${journal.name}, "${journal.img}", (count ${journalHandoutCount}), Duplicate? ${journal.flags.ddb.duplicate}`);
-  } else {
-    const dom = new JSDOM(row.html);
-    const firstElement = dom.window.document.body.firstElementChild;
-    try {
-      const allFirstElements = dom.window.document.body.getElementsByTagName(firstElement.tagName);
-      if (firstElement === "H1" || allFirstElements.length === 1) {
-        firstElement.remove();
-      }
-      journal.content = dom.window.document.body.innerHTML.replace(/\s+/g, " ");
-      if (!note) generateTable(row, journal, journal.content);
-    } catch (err) {
-      logger.error("Journal Generation failed, bad note row?", row);
-      throw err;
-    }
-  }
-  if (row.parentId) journal.flags.ddb.parentId = row.parentId;
-  if (!row.ddbId) row.ddbId = row.id;
-  journal.folder = getFolderId(row, "JournalEntry", imgState, note);
-  journal._id = getId(journal, "JournalEntry");
-  logger.info(`Generated journal entry ${journal.name}`);
-  if (!imgState && !note) {
-    appendJournalToChapter(row);
-  }
-
-  const createImgHandouts = ((config.createHandouts && !row.player) || (row.player && config.createPlayerHandouts)) && imgState;
-  const createPartialPages = !imgState && !note && row.parentId;
-  if (!journal.flags.ddb.duplicate && (createImgHandouts || note || !row.parentId || createPartialPages)) {
-    journal.flags.ddb.linkId = journal._id;
-    logger.info(`Appending ${journal.name} Img:"${journal.img}"`);
-    generatedJournals.push(journal);
-  }
-  return journal;
-}
-
-function generateJournalEntry(row, img=null, note=false) {
-  if (config.v10Mode) {
-    return generateJournalEntryV10(row, img, note);
-
-  } else {
-    return generateJournalEntryOld(row, img, note);
-  }
 }
 
 function getNoteTitle(html) {
@@ -983,7 +587,7 @@ function generateScene(row, img) {
     "adventureMuncher": config.run.version
   };
 
-  scene.sort = journalSort + parseInt(row.id);
+  scene.sort = JOURNAL_SORT + parseInt(row.id);
   if (row.cobaltId) scene.flags.ddb.cobaltId = row.cobaltId;
   if (row.parentId) {
     row.cobaltId = row.parentId;
